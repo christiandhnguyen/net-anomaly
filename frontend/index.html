@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>NetAnomaly — Network Traffic Anomaly Detector</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0a0e1a;
+    --surface: #111827;
+    --surface2: #1a2235;
+    --border: #1f2d45;
+    --border2: #2d3f5c;
+    --text: #e2e8f0;
+    --text2: #8899b4;
+    --text3: #4a5a72;
+    --accent: #38bdf8;
+    --accent-bg: #0c2233;
+    --success: #34d399;
+    --success-bg: #052010;
+    --danger: #f87171;
+    --danger-bg: #200a0a;
+    --warning: #fbbf24;
+    --warning-bg: #1f1500;
+    --radius: 8px;
+    --mono: 'JetBrains Mono', 'Fira Code', monospace;
+  }
+
+  body { background: var(--bg); color: var(--text); font-family: 'Inter', -apple-system, sans-serif; font-size: 14px; line-height: 1.6; min-height: 100vh; }
+
+  .shell { display: flex; min-height: 100vh; }
+  .sidebar { width: 240px; flex-shrink: 0; background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; }
+  .main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+
+  .logo { padding: 20px; border-bottom: 1px solid var(--border); }
+  .logo h1 { font-size: 16px; font-weight: 600; }
+  .logo h1 span { color: var(--accent); }
+  .logo p { font-size: 11px; color: var(--text3); margin-top: 2px; }
+
+  .status-bar { padding: 12px 16px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px; }
+  .status-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text2); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text3); flex-shrink: 0; }
+  .dot.green { background: var(--success); box-shadow: 0 0 6px var(--success); }
+  .dot.red { background: var(--danger); }
+  .dot.yellow { background: var(--warning); }
+
+  .nav { padding: 12px 8px; }
+  .nav-btn { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 12px; border: none; background: transparent; color: var(--text2); font-size: 13px; cursor: pointer; border-radius: var(--radius); text-align: left; transition: all 0.15s; }
+  .nav-btn:hover { background: var(--surface2); color: var(--text); }
+  .nav-btn.active { background: var(--accent-bg); color: var(--accent); }
+  .nav-btn svg { width: 16px; height: 16px; flex-shrink: 0; }
+
+  .topbar { padding: 16px 24px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; }
+  .topbar h2 { font-size: 15px; font-weight: 500; }
+  .topbar p { font-size: 12px; color: var(--text3); margin-top: 2px; }
+
+  .content { flex: 1; padding: 24px; overflow-y: auto; display: flex; flex-direction: column; gap: 20px; }
+
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 20px; }
+  .card-title { font-size: 11px; font-weight: 600; color: var(--text3); margin-bottom: 14px; text-transform: uppercase; letter-spacing: 0.08em; }
+
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+
+  .stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px 20px; }
+  .stat-label { font-size: 11px; color: var(--text3); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 6px; }
+  .stat-value { font-size: 28px; font-weight: 600; font-family: var(--mono); line-height: 1; }
+  .stat-sub { font-size: 12px; color: var(--text2); margin-top: 4px; }
+  .stat-value.green { color: var(--success); }
+  .stat-value.red { color: var(--danger); }
+  .stat-value.blue { color: var(--accent); }
+  .stat-value.yellow { color: var(--warning); }
+
+  input[type="text"], input[type="number"], select {
+    background: var(--bg); border: 1px solid var(--border2); border-radius: var(--radius);
+    color: var(--text); font-size: 13px; padding: 8px 12px; outline: none;
+    transition: border-color 0.15s; font-family: inherit; width: 100%;
+  }
+  input:focus, select:focus { border-color: var(--accent); }
+
+  .btn { padding: 8px 16px; border-radius: var(--radius); border: none; font-size: 13px; font-weight: 500; cursor: pointer; transition: all 0.15s; display: inline-flex; align-items: center; gap: 6px; }
+  .btn-primary { background: var(--accent); color: #0a0e1a; }
+  .btn-primary:hover { opacity: 0.85; }
+  .btn-primary:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-ghost { background: transparent; color: var(--text2); border: 1px solid var(--border2); }
+  .btn-ghost:hover { background: var(--surface2); color: var(--text); }
+
+  .upload-zone {
+    border: 2px dashed var(--border2); border-radius: 10px; padding: 40px 20px;
+    text-align: center; cursor: pointer; transition: all 0.2s; color: var(--text2);
+  }
+  .upload-zone:hover, .upload-zone.dragover { border-color: var(--accent); background: var(--accent-bg); color: var(--accent); }
+  .upload-zone svg { width: 36px; height: 36px; margin: 0 auto 12px; display: block; opacity: 0.5; }
+  .upload-zone p { font-size: 13px; }
+  .upload-zone small { font-size: 11px; color: var(--text3); }
+
+  .progress-bar { height: 4px; background: var(--border); border-radius: 2px; overflow: hidden; margin-top: 12px; }
+  .progress-fill { height: 100%; background: var(--accent); border-radius: 2px; transition: width 0.3s; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th { text-align: left; color: var(--text3); font-weight: 500; padding: 6px 10px; border-bottom: 1px solid var(--border); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }
+  td { padding: 7px 10px; border-bottom: 1px solid var(--border); color: var(--text2); vertical-align: middle; }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: var(--surface2); }
+
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 3px; font-size: 10px; font-weight: 600; letter-spacing: 0.04em; }
+  .badge-anomaly { background: var(--danger-bg); color: var(--danger); border: 1px solid var(--danger); }
+  .badge-normal  { background: var(--success-bg); color: var(--success); border: 1px solid var(--success); }
+
+  .conf-bar { height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; width: 80px; display: inline-block; vertical-align: middle; margin-left: 6px; }
+  .conf-fill { height: 100%; border-radius: 3px; }
+
+  .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+  .form-group label { display: block; font-size: 11px; color: var(--text3); margin-bottom: 4px; font-family: var(--mono); }
+
+  .metric-row { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+  .metric-row:last-child { border-bottom: none; }
+  .metric-val { font-family: var(--mono); font-weight: 500; color: var(--accent); }
+
+  .answer-big { font-size: 48px; font-weight: 700; font-family: var(--mono); text-align: center; padding: 20px; }
+  .answer-big.anomaly { color: var(--danger); }
+  .answer-big.normal { color: var(--success); }
+
+  #toast { position: fixed; bottom: 24px; right: 24px; background: var(--surface2); border: 1px solid var(--border2); border-radius: var(--radius); padding: 10px 16px; font-size: 13px; color: var(--text); transform: translateY(80px); opacity: 0; transition: all 0.25s; pointer-events: none; z-index: 100; }
+  #toast.show { transform: translateY(0); opacity: 1; }
+  #toast.error { border-color: var(--danger); color: var(--danger); }
+  #toast.success { border-color: var(--success); color: var(--success); }
+
+  .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid rgba(255,255,255,0.2); border-top-color: currentColor; border-radius: 50%; animation: spin 0.6s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .empty { text-align: center; padding: 40px; color: var(--text3); font-size: 13px; }
+
+  canvas { max-height: 220px; }
+</style>
+</head>
+<body>
+
+<div class="shell">
+
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="logo">
+      <h1><span>Net</span>Anomaly</h1>
+      <p>Isolation Forest · CICIDS2017</p>
+    </div>
+
+    <div class="status-bar" id="statusBar">
+      <div class="status-row"><div class="dot" id="modelDot"></div><span id="modelLabel">Checking model…</span></div>
+      <div class="status-row"><div class="dot green"></div><span id="featureLabel">— features</span></div>
+    </div>
+
+    <nav class="nav">
+      <button class="nav-btn active" onclick="showView('upload')" id="nav-upload">
+        <svg fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5"/></svg>
+        Analyze CSV
+      </button>
+      <button class="nav-btn" onclick="showView('manual')" id="nav-manual">
+        <svg fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931zm0 0L19.5 7.125"/></svg>
+        Manual Flow
+      </button>
+      <button class="nav-btn" onclick="showView('metrics')" id="nav-metrics">
+        <svg fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zm9.75-9.75c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v16.5c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V3.375zm-9.75 9.75c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75z"/></svg>
+        Model Metrics
+      </button>
+    </nav>
+  </aside>
+
+  <!-- Main -->
+  <main class="main">
+
+    <!-- UPLOAD VIEW -->
+    <div id="view-upload">
+      <div class="topbar">
+        <div><h2>Analyze CSV</h2><p>Upload a CICIDS2017 CSV to scan for anomalies</p></div>
+      </div>
+      <div class="content">
+
+        <div class="card">
+          <div class="card-title">Upload traffic file</div>
+          <div class="upload-zone" id="dropZone" onclick="document.getElementById('fileInput').click()" ondragover="drag(event,true)" ondragleave="drag(event,false)" ondrop="drop(event)">
+            <svg fill="none" stroke="currentColor" stroke-width="1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m6.75 12l-3-3m0 0l-3 3m3-3v6m-1.5-15H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"/></svg>
+            <p>Drop a CICIDS2017 CSV here or click to browse</p>
+            <small>Max 10,000 rows analyzed · Must have matching column headers</small>
+          </div>
+          <input type="file" id="fileInput" accept=".csv" style="display:none" onchange="uploadFile(this.files[0])"/>
+          <div class="progress-bar" id="progressBar" style="display:none"><div class="progress-fill" id="progressFill" style="width:0%"></div></div>
+        </div>
+
+        <!-- Summary stats (hidden until results) -->
+        <div id="summarySection" style="display:none">
+          <div class="grid-4" id="statsGrid"></div>
+
+          <div class="grid-2" style="margin-top:16px;">
+            <div class="card">
+              <div class="card-title">Anomaly breakdown</div>
+              <canvas id="donutChart"></canvas>
+            </div>
+            <div class="card">
+              <div class="card-title">Confidence distribution</div>
+              <canvas id="histChart"></canvas>
+            </div>
+          </div>
+
+          <div class="card" style="margin-top:0;">
+            <div class="card-title">Results (first 500 rows)</div>
+            <div id="resultsTable"></div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- MANUAL VIEW -->
+    <div id="view-manual" style="display:none">
+      <div class="topbar">
+        <div><h2>Manual Flow</h2><p>Enter network flow features to classify a single connection</p></div>
+      </div>
+      <div class="content">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-title">Flow features</div>
+            <div class="form-row">
+              <div class="form-group"><label>Flow Duration (μs)</label><input type="number" id="f_flow_duration" value="0" /></div>
+              <div class="form-group"><label>Total Fwd Packets</label><input type="number" id="f_total_fwd_packets" value="0" /></div>
+              <div class="form-group"><label>Total Bwd Packets</label><input type="number" id="f_total_bwd_packets" value="0" /></div>
+              <div class="form-group"><label>Total Len Fwd Pkts</label><input type="number" id="f_total_len_fwd" value="0" /></div>
+              <div class="form-group"><label>Total Len Bwd Pkts</label><input type="number" id="f_total_len_bwd" value="0" /></div>
+              <div class="form-group"><label>Flow Bytes/s</label><input type="number" id="f_flow_bytes_s" value="0" /></div>
+              <div class="form-group"><label>Flow Packets/s</label><input type="number" id="f_flow_packets_s" value="0" /></div>
+              <div class="form-group"><label>Flow IAT Mean</label><input type="number" id="f_flow_iat_mean" value="0" /></div>
+              <div class="form-group"><label>Fwd Packets/s</label><input type="number" id="f_fwd_packets_s" value="0" /></div>
+              <div class="form-group"><label>Bwd Packets/s</label><input type="number" id="f_bwd_packets_s" value="0" /></div>
+              <div class="form-group"><label>Packet Length Mean</label><input type="number" id="f_pkt_len_mean" value="0" /></div>
+              <div class="form-group"><label>Avg Packet Size</label><input type="number" id="f_avg_pkt_size" value="0" /></div>
+            </div>
+
+            <div style="display:flex;gap:8px;margin-top:4px;">
+              <button class="btn btn-primary" onclick="predictManual()" id="btnPredict">Classify flow</button>
+              <button class="btn btn-ghost" onclick="loadExample('ddos')">Load DDoS example</button>
+              <button class="btn btn-ghost" onclick="loadExample('normal')">Load normal example</button>
+            </div>
+          </div>
+
+          <div class="card" style="display:flex;flex-direction:column;justify-content:center;align-items:center;">
+            <div class="card-title" style="align-self:flex-start">Result</div>
+            <div id="manualResult">
+              <div class="empty">Enter flow features and click Classify</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- METRICS VIEW -->
+    <div id="view-metrics" style="display:none">
+      <div class="topbar">
+        <div><h2>Model Metrics</h2><p>Training performance on CICIDS2017 test set</p></div>
+      </div>
+      <div class="content" id="metricsContent">
+        <div class="empty">Loading metrics…</div>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<div id="toast"></div>
+
+<script>
+const API = 'http://localhost:8000';
+let donutChart, histChart;
+
+// ── Utils ─────────────────────────────────────────────────────────────────────
+
+function showToast(msg, type='') {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.className = 'show ' + type;
+  clearTimeout(t._t); t._t = setTimeout(() => t.className = '', 3000);
+}
+
+function showView(name) {
+  ['upload','manual','metrics'].forEach(v => {
+    document.getElementById('view-' + v).style.display = v === name ? '' : 'none';
+    document.getElementById('nav-' + v).classList.toggle('active', v === name);
+  });
+  if (name === 'metrics') loadMetrics();
+}
+
+function setLoading(id, on) {
+  const b = document.getElementById(id);
+  if (!b) return;
+  b.disabled = on;
+  if (on) { b._t = b.innerHTML; b.innerHTML = `<span class="spin"></span> Working…`; }
+  else b.innerHTML = b._t || b.innerHTML;
+}
+
+// ── Status ────────────────────────────────────────────────────────────────────
+
+async function checkStatus() {
+  try {
+    const r = await fetch(`${API}/api/status`);
+    const d = await r.json();
+    const dot = document.getElementById('modelDot');
+    dot.className = 'dot ' + (d.model_loaded ? 'green' : 'yellow');
+    document.getElementById('modelLabel').textContent = d.model_loaded ? 'Model loaded' : 'Model not trained yet';
+    document.getElementById('featureLabel').textContent = `${d.n_features} features`;
+  } catch {
+    document.getElementById('modelLabel').textContent = 'Backend offline';
+    document.getElementById('modelDot').className = 'dot red';
+  }
+}
+
+// ── Upload ────────────────────────────────────────────────────────────────────
+
+function drag(e, on) { e.preventDefault(); document.getElementById('dropZone').classList.toggle('dragover', on); }
+function drop(e) { e.preventDefault(); drag(e, false); uploadFile(e.dataTransfer.files[0]); }
+
+async function uploadFile(file) {
+  if (!file) return;
+  if (!file.name.endsWith('.csv')) return showToast('Please upload a CSV file', 'error');
+
+  const pb = document.getElementById('progressBar');
+  const pf = document.getElementById('progressFill');
+  pb.style.display = ''; pf.style.width = '30%';
+
+  const formData = new FormData();
+  formData.append('file', file);
+
+  try {
+    pf.style.width = '60%';
+    const r = await fetch(`${API}/api/predict/csv`, { method: 'POST', body: formData });
+    pf.style.width = '90%';
+    if (!r.ok) { const e = await r.json(); throw new Error(e.detail); }
+    const d = await r.json();
+    pf.style.width = '100%';
+    setTimeout(() => pb.style.display = 'none', 500);
+    renderResults(d);
+  } catch(e) {
+    pb.style.display = 'none';
+    showToast(e.message, 'error');
+  }
+}
+
+function renderResults(d) {
+  document.getElementById('summarySection').style.display = '';
+
+  // Stats
+  const stats = [
+    { label: 'Total flows', value: d.total.toLocaleString(), cls: 'blue' },
+    { label: 'Anomalies', value: d.anomalies.toLocaleString(), cls: 'red' },
+    { label: 'Normal', value: d.normal.toLocaleString(), cls: 'green' },
+    { label: d.accuracy != null ? 'Accuracy' : 'Anomaly rate', value: d.accuracy != null ? d.accuracy + '%' : d.anomaly_rate + '%', cls: 'yellow' },
+  ];
+  document.getElementById('statsGrid').innerHTML = stats.map(s => `
+    <div class="stat-card">
+      <div class="stat-label">${s.label}</div>
+      <div class="stat-value ${s.cls}">${s.value}</div>
+    </div>`).join('');
+
+  // Donut chart
+  if (donutChart) donutChart.destroy();
+  const dc = document.getElementById('donutChart').getContext('2d');
+  donutChart = new Chart(dc, {
+    type: 'doughnut',
+    data: {
+      labels: ['Normal', 'Anomaly'],
+      datasets: [{ data: [d.normal, d.anomalies], backgroundColor: ['#34d399', '#f87171'], borderWidth: 0 }]
+    },
+    options: { plugins: { legend: { labels: { color: '#8899b4', font: { size: 12 } } } }, cutout: '65%' }
+  });
+
+  // Histogram of confidence scores
+  const confidences = d.results.map(r => r.anomaly_confidence);
+  const buckets = Array(10).fill(0);
+  confidences.forEach(c => { const i = Math.min(9, Math.floor(c / 10)); buckets[i]++; });
+  if (histChart) histChart.destroy();
+  const hc = document.getElementById('histChart').getContext('2d');
+  histChart = new Chart(hc, {
+    type: 'bar',
+    data: {
+      labels: ['0-10','10-20','20-30','30-40','40-50','50-60','60-70','70-80','80-90','90-100'],
+      datasets: [{ label: 'Flows', data: buckets, backgroundColor: '#38bdf8', borderRadius: 3 }]
+    },
+    options: {
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { ticks: { color: '#4a5a72', font: { size: 10 } }, grid: { color: '#1f2d45' } },
+        y: { ticks: { color: '#4a5a72' }, grid: { color: '#1f2d45' } }
+      }
+    }
+  });
+
+  // Table
+  const rows = d.results.slice(0, 200);
+  document.getElementById('resultsTable').innerHTML = `
+    <table>
+      <thead><tr><th>#</th><th>Result</th><th>Confidence</th>${d.results[0]?.label != null ? '<th>True Label</th>' : ''}</tr></thead>
+      <tbody>${rows.map(r => `
+        <tr>
+          <td style="font-family:var(--mono);color:var(--text3)">${r.index + 1}</td>
+          <td><span class="badge ${r.is_anomaly ? 'badge-anomaly' : 'badge-normal'}">${r.is_anomaly ? 'ANOMALY' : 'NORMAL'}</span></td>
+          <td>
+            ${r.anomaly_confidence.toFixed(1)}%
+            <span class="conf-bar"><span class="conf-fill" style="width:${r.anomaly_confidence}%;background:${r.is_anomaly ? 'var(--danger)' : 'var(--success)'}"></span></span>
+          </td>
+          ${r.label != null ? `<td style="font-size:11px;color:var(--text3)">${r.label}</td>` : ''}
+        </tr>`).join('')}
+      </tbody>
+    </table>`;
+}
+
+// ── Manual ────────────────────────────────────────────────────────────────────
+
+const EXAMPLES = {
+  ddos: { f_flow_duration: 119, f_total_fwd_packets: 2, f_total_bwd_packets: 0, f_total_len_fwd: 0, f_total_len_bwd: 0, f_flow_bytes_s: 0, f_flow_packets_s: 16806.7, f_flow_iat_mean: 59.5, f_fwd_packets_s: 16806.7, f_bwd_packets_s: 0, f_pkt_len_mean: 0, f_avg_pkt_size: 0 },
+  normal: { f_flow_duration: 56789, f_total_fwd_packets: 12, f_total_bwd_packets: 10, f_total_len_fwd: 4200, f_total_len_bwd: 8900, f_flow_bytes_s: 2312.4, f_flow_packets_s: 387.5, f_flow_iat_mean: 2580, f_fwd_packets_s: 211.3, f_bwd_packets_s: 176.2, f_pkt_len_mean: 601.8, f_avg_pkt_size: 597.3 }
+};
+
+function loadExample(type) {
+  const ex = EXAMPLES[type];
+  Object.entries(ex).forEach(([id, val]) => {
+    const el = document.getElementById(id);
+    if (el) el.value = val;
+  });
+}
+
+async function predictManual() {
+  setLoading('btnPredict', true);
+  const payload = {
+    flow_duration:    +document.getElementById('f_flow_duration').value,
+    total_fwd_packets:+document.getElementById('f_total_fwd_packets').value,
+    total_bwd_packets:+document.getElementById('f_total_bwd_packets').value,
+    total_len_fwd:    +document.getElementById('f_total_len_fwd').value,
+    total_len_bwd:    +document.getElementById('f_total_len_bwd').value,
+    flow_bytes_s:     +document.getElementById('f_flow_bytes_s').value,
+    flow_packets_s:   +document.getElementById('f_flow_packets_s').value,
+    flow_iat_mean:    +document.getElementById('f_flow_iat_mean').value,
+    fwd_packets_s:    +document.getElementById('f_fwd_packets_s').value,
+    bwd_packets_s:    +document.getElementById('f_bwd_packets_s').value,
+    pkt_len_mean:     +document.getElementById('f_pkt_len_mean').value,
+    avg_pkt_size:     +document.getElementById('f_avg_pkt_size').value,
+  };
+
+  try {
+    const r = await fetch(`${API}/api/predict/flow`, {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)
+    });
+    if (!r.ok) { const e = await r.json(); throw new Error(e.detail); }
+    const d = await r.json();
+
+    document.getElementById('manualResult').innerHTML = `
+      <div class="answer-big ${d.is_anomaly ? 'anomaly' : 'normal'}">${d.is_anomaly ? '⚠ ANOMALY' : '✓ NORMAL'}</div>
+      <div style="text-align:center;margin-top:8px;">
+        <div style="font-size:13px;color:var(--text2)">Anomaly confidence</div>
+        <div style="font-size:24px;font-family:var(--mono);color:${d.is_anomaly ? 'var(--danger)' : 'var(--success)'}">${d.anomaly_confidence}%</div>
+        <div style="font-size:11px;color:var(--text3);margin-top:4px;">Raw score: ${d.raw_score}</div>
+      </div>`;
+  } catch(e) { showToast(e.message, 'error'); }
+
+  setLoading('btnPredict', false);
+}
+
+// ── Metrics ───────────────────────────────────────────────────────────────────
+
+async function loadMetrics() {
+  const el = document.getElementById('metricsContent');
+  try {
+    const r = await fetch(`${API}/api/metrics`);
+    if (!r.ok) { el.innerHTML = '<div class="empty">Model not trained yet. Run <code>python model/train.py</code> first.</div>'; return; }
+    const m = await r.json();
+
+    const pct = v => (v * 100).toFixed(1) + '%';
+
+    el.innerHTML = `
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-title">Isolation Forest (unsupervised)</div>
+          ${['accuracy','f1','precision','recall'].map(k => `
+            <div class="metric-row"><span>${k.charAt(0).toUpperCase()+k.slice(1)}</span><span class="metric-val">${pct(m.isolation_forest[k])}</span></div>`).join('')}
+        </div>
+        <div class="card">
+          <div class="card-title">Random Forest (supervised, for comparison)</div>
+          ${['accuracy','f1','precision','recall'].map(k => `
+            <div class="metric-row"><span>${k.charAt(0).toUpperCase()+k.slice(1)}</span><span class="metric-val">${pct(m.random_forest[k])}</span></div>`).join('')}
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title">Training info</div>
+        <div class="metric-row"><span>Training samples</span><span class="metric-val">${m.n_train?.toLocaleString()}</span></div>
+        <div class="metric-row"><span>Test samples</span><span class="metric-val">${m.n_test?.toLocaleString()}</span></div>
+        <div class="metric-row"><span>Contamination (attack rate)</span><span class="metric-val">${(m.contamination*100).toFixed(1)}%</span></div>
+        <div class="metric-row"><span>Attack types in dataset</span><span class="metric-val">${m.attack_types?.length}</span></div>
+      </div>
+      <div class="card">
+        <div class="card-title">Top 10 most important features (Random Forest)</div>
+        ${(m.top_features || []).map(([f, imp]) => `
+          <div class="metric-row">
+            <span style="font-family:var(--mono);font-size:12px">${f}</span>
+            <div style="display:flex;align-items:center;gap:8px">
+              <div style="width:120px;height:6px;background:var(--border);border-radius:3px;overflow:hidden">
+                <div style="width:${(imp*100*10).toFixed(0)}%;height:100%;background:var(--accent);border-radius:3px;max-width:100%"></div>
+              </div>
+              <span class="metric-val">${(imp*100).toFixed(2)}%</span>
+            </div>
+          </div>`).join('')}
+      </div>`;
+  } catch {
+    el.innerHTML = '<div class="empty">Could not load metrics. Is the backend running?</div>';
+  }
+}
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+checkStatus();
+setInterval(checkStatus, 15000);
+</script>
+</body>
+</html>

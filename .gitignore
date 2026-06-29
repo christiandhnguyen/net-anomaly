@@ -1,0 +1,7 @@
+archive/
+model/*.pkl
+model/metrics.json
+model/features.json
+__pycache__/
+*.pyc
+.env
